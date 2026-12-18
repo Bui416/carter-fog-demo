@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Carter Fog">
+<title>Carter Map Tracker – Fog Demo</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script>
+  (() => {
+    const param = new URLSearchParams(window.location.search).get("clawpilotTheme");
+    const theme =
+      param || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.setAttribute("data-theme", theme);
+  })();
+</script>
+<style>
+:root {
+  color-scheme: light;
+  --cp-bg: #f7f4ef;
+  --cp-bg-elevated: #fcfbf8;
+  --cp-surface: #ffffff;
+  --cp-surface-soft: #f5f5f5;
+  --cp-border: #dedede;
+  --cp-border-strong: #919191;
+  --cp-text: #242424;
+  --cp-text-muted: #5c5c5c;
+  --cp-text-soft: #6f6f6f;
+  --cp-accent: #b11f4b;
+  --cp-accent-hover: #9a1a41;
+  --cp-accent-soft: rgba(177, 31, 75, 0.08);
+  --cp-accent-fg: #ffffff;
+  --cp-success: #16a34a;
+  --cp-danger: #dc2626;
+  --cp-warning: #f59e0b;
+  --cp-link: #0078d4;
+  --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
+  --cp-overlay: rgba(255, 255, 255, 0.8);
+  --cp-panel: rgba(255, 255, 255, 0.86);
+  --cp-panel-strong: rgba(255, 255, 255, 0.96);
+  --cp-sheen: rgba(255, 255, 255, 0.55);
+  --cp-highlight: rgba(177, 31, 75, 0.12);
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --cp-bg: #3d3b3a;
+  --cp-bg-elevated: #343231;
+  --cp-surface: #292929;
+  --cp-surface-soft: #2e2e2e;
+  --cp-border: #474747;
+  --cp-border-strong: #5f5f5f;
+  --cp-text: #dedede;
+  --cp-text-muted: #919191;
+  --cp-text-soft: #b0b0b0;
+  --cp-accent: #fd8ea1;
+  --cp-accent-hover: #fb7b91;
+  --cp-accent-soft: rgba(253, 142, 161, 0.14);
+  --cp-accent-fg: #1a1a1a;
+  --cp-success: #4ade80;
+  --cp-danger: #f87171;
+  --cp-warning: #fbbf24;
+  --cp-link: #4da6ff;
+  --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+  --cp-overlay: rgba(41, 41, 41, 0.88);
+  --cp-panel: rgba(41, 41, 41, 0.72);
+  --cp-panel-strong: rgba(41, 41, 41, 0.96);
+  --cp-sheen: rgba(255, 255, 255, 0.04);
+  --cp-highlight: rgba(253, 142, 161, 0.12);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--cp-bg); color: var(--cp-text);
+  font-family: "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif;
+  line-height: 1.4; overflow: hidden; overscroll-behavior: none;
+}
+#map { position: fixed; inset: 0; background: var(--cp-surface-soft); }
+#fog { position: absolute; inset: 0; z-index: 450; pointer-events: none; }
+.top {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: var(--cp-panel-strong); border-bottom: 1px solid var(--cp-border);
+}
+.top h1 { font-size: 16px; margin: 0; }
+.tag { font-size: 11px; color: var(--cp-accent); border: 1px solid var(--cp-accent); border-radius: 999px; padding: 1px 8px; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
+  background: var(--cp-panel-strong); border-top: 1px solid var(--cp-border);
+  border-radius: 16px 16px 0 0; box-shadow: var(--cp-shadow);
+  padding: 12px 12px calc(env(safe-area-inset-bottom) + 12px);
+  max-height: 62vh; overflow-y: auto;
+}
+.status { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cp-text-muted); flex: none; }
+.dot.on { background: var(--cp-success); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.stat { background: var(--cp-surface-soft); border: 1px solid var(--cp-border); border-radius: 10px; padding: 6px 8px; text-align: center; }
+.stat b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 11.5px; color: var(--cp-text-muted); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+button {
+  font: inherit; font-size: 15px; min-height: 44px; border-radius: 10px; padding: 8px 14px;
+  border: 1px solid var(--cp-border-strong); background: var(--cp-surface); color: var(--cp-text); cursor: pointer;
+}
+button.primary { background: var(--cp-accent); border-color: var(--cp-accent); color: var(--cp-accent-fg); font-weight: 600; flex: 1; }
+button.danger { color: var(--cp-danger); }
+button:disabled { opacity: .45; cursor: default; }
+label.toggle { display: flex; align-items: center; gap: 6px; font-size: 14px; min-height: 44px; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; margin-bottom: 8px; }
+.badge { background: var(--cp-accent-soft); border: 1px solid var(--cp-border); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+.msg { min-height: 20px; font-size: 13px; color: var(--cp-warning); margin-bottom: 6px; }
+details { font-size: 13px; color: var(--cp-text-muted); }
+details summary { cursor: pointer; min-height: 32px; }
+details p { margin: 4px 0; }
+.leaflet-control-attribution { font-size: 10px; }
+.leaflet-top { top: 48px; }
+</style>
+</head>
+<body>
+<div id="map" aria-label="Exploration map"></div>
+<div class="top"><h1>Carter Map Tracker</h1><span class="tag">Web demo</span></div>
+
+<section class="sheet" aria-label="Controls">
+  <div class="status"><span class="dot" id="dot"></span><span id="status" role="status">Status: STOPPED</span></div>
+  <div class="stats">
+    <div class="stat"><b id="sPoints">0</b><span>Points</span></div>
+    <div class="stat"><b id="sDist">0.00 km</b><span>Distance</span></div>
+    <div class="stat"><b id="sTiles">0</b><span>Squares (~50 m)</span></div>
+  </div>
+  <div class="badges" id="badges" aria-label="Badges"></div>
+  <div class="msg" id="msg" role="status" aria-live="polite"></div>
+  <div class="row">
+    <button class="primary" id="btnGps">Start Recording</button>
+    <button id="btnDemo">Demo Walk</button>
+    <button id="btnLocate" aria-label="Show my location">Locate</button>
+  </div>
+  <div class="row">
+    <label class="toggle"><input type="checkbox" id="chkFog" checked> Fog</label>
+    <label class="toggle"><input type="checkbox" id="chkRoute"> Route</label>
+  </div>
+  <details>
+    <summary>More options</summary>
+    <div class="row">
+      <button id="btnGpx">Export GPX</button>
+      <button id="btnClearDemo">Clear demo</button>
+      <button id="btnReset" class="danger">Reset all</button>
+    </div>
+  </details>
+  <details>
+    <summary>About this demo</summary>
+    <p>This web demo shows the idea behind the Carter Map Tracker iPhone app: the map is covered in fog
+       that clears where you have been. It is not the final app.</p>
+    <p><b>Privacy:</b> your location history is saved only in this browser on your phone. Nothing is sent to
+       any server. Map pictures come from OpenStreetMap.</p>
+    <p><b>Limits:</b> iPhone Safari stops GPS when the screen locks or you switch apps, so keep the screen on
+       while recording. Background tracking needs the real app. Clearing Safari website data erases your history.</p>
+  </details>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+(() => {
+  "use strict";
+  const REVEAL_M = 35;
+  const STORE = "carterFogDemo.v1";
+  const $ = id => document.getElementById(id);
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+  const validLL = (lat, lng) =>
+    Number.isFinite(lat) && Number.isFinite(lng) && lat >= -85 && lat <= 85 && lng >= -180 && lng <= 180;
+  const rad = d => d * Math.PI / 180;
+  function haversine(a, b) {
+    const dLat = rad(b[0] - a[0]), dLng = rad(b[1] - a[1]);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLng / 2) ** 2;
+    return 12742000 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function tileKey(lat, lng) {
+    const n = 2 ** 19;
+    const x = Math.floor((lng + 180) / 360 * n);
+    const y = Math.floor((1 - Math.log(Math.tan(rad(lat)) + 1 / Math.cos(rad(lat))) / Math.PI) / 2 * n);
+    return x + ":" + y;
+  }
+
+  // ---------- storage ----------
+  let data = { segments: [] };
+  let storageOk = true, saveTimer = 0;
+  function boundsOf(seg) {
+    let a = 90, b = 180, c = -90, d = -180;
+    for (const p of seg.p) { a = Math.min(a, p[0]); c = Math.max(c, p[0]); b = Math.min(b, p[1]); d = Math.max(d, p[1]); }
+    seg.b = [a, b, c, d];
+  }
+  function load() {
+    let raw = null;
+    try { raw = localStorage.getItem(STORE); } catch (e) { storageOk = false; setMsg("Saving is unavailable (private browsing?). History will not persist."); return; }
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.segments)) throw new Error("bad format");
+      data.segments = parsed.segments
+        .filter(s => s && Array.isArray(s.p))
+        .map(s => ({ d: s.d ? 1 : 0, p: s.p.filter(p => Array.isArray(p) && validLL(p[0], p[1]) && Number.isFinite(p[2])) }))
+        .filter(s => s.p.length);
+      data.segments.forEach(boundsOf);
+    } catch (e) {
+      try { localStorage.setItem(STORE + ".corrupt", raw); } catch (_) { /* nothing more we can do */ }
+      setMsg("Saved history could not be read. A copy was kept aside and the map starts fresh.");
+    }
+  }
+  function scheduleSave() {
+    if (!storageOk || saveTimer) return;
+    saveTimer = setTimeout(saveNow, 1500);
+  }
+  function saveNow() {
+    clearTimeout(saveTimer); saveTimer = 0;
+    if (!storageOk) return;
+    try {
+      localStorage.setItem(STORE, JSON.stringify({ version: 1, segments: data.segments.map(s => ({ d: s.d, p: s.p })) }));
+    } catch (e) {
+      storageOk = false;
+      setMsg("Storage is full or blocked. New points will not be saved.");
+    }
+  }
+
+  // ---------- stats ----------
+  let stats = { points: 0, dist: 0, tiles: new Set() };
+  function noteTiles(a, b) {
+    if (!a) { stats.tiles.add(tileKey(b[0], b[1])); return; }
+    const d = haversine(a, b), steps = Math.min(400, Math.max(1, Math.ceil(d / 20)));
+    for (let i = 1; i <= steps; i++) {
+      const f = i / steps;
+      stats.tiles.add(tileKey(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f));
+    }
+  }
+  function rebuildStats() {
+    stats = { points: 0, dist: 0, tiles: new Set() };
+    for (const s of data.segments) {
+      s.p.forEach((p, i) => {
+        stats.points++;
+        const prev = i ? s.p[i - 1] : null;
+        if (prev) stats.dist += haversine(prev, p);
+        noteTiles(prev, p);
+      });
+    }
+  }
+  function renderStats() {
+    $("sPoints").textContent = stats.points;
+    $("sDist").textContent = (stats.dist / 1000).toFixed(2) + " km";
+    $("sTiles").textContent = stats.tiles.size;
+    const b = [];
+    if (stats.points > 0) b.push("First steps");
+    if (stats.dist >= 1000) b.push("1 km explorer");
+    if (stats.dist >= 5000) b.push("5 km explorer");
+    if (stats.tiles.size >= 25) b.push("25 squares");
+    if (stats.tiles.size >= 100) b.push("100 squares");
+    $("badges").innerHTML = b.map(x => '<span class="badge">' + x + "</span>").join("");
+  }
+
+  // ---------- map ----------
+  const map = L.map("map", { zoomControl: true })
+    .setView([43.6532, -79.3832], 16);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+  const routeLayer = L.layerGroup();
+  let posMarker = null, accCircle = null, follow = false, lastKnown = null;
+
+  const fog = document.createElement("canvas");
+  fog.id = "fog"; fog.setAttribute("aria-hidden", "true");
+  map.getContainer().appendChild(fog);
+  let rafId = 0;
+  const redraw = () => { if (!rafId) rafId = requestAnimationFrame(drawFog); };
+
+  function drawFog() {
+    rafId = 0;
+    const size = map.getSize(), dpr = window.devicePixelRatio || 1;
+    if (fog.width !== Math.round(size.x * dpr) || fog.height !== Math.round(size.y * dpr)) {
+      fog.width = Math.round(size.x * dpr); fog.height = Math.round(size.y * dpr);
+      fog.style.width = size.x + "px"; fog.style.height = size.y + "px";
+    }
+    const ctx = fog.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, size.x, size.y);
+    if (!$("chkFog").checked) return;
+    const color = css("--cp-surface");
+    ctx.globalAlpha = 0.9; ctx.fillStyle = color; ctx.fillRect(0, 0, size.x, size.y);
+    ctx.globalAlpha = 1;
+
+    const center = map.getCenter(), z = map.getZoom();
+    const mpp = 156543.03392 * Math.cos(rad(center.lat)) / Math.pow(2, z);
+    const r = Math.max(REVEAL_M / mpp, 4);
+    const view = map.getBounds(), pad = 0.02;
+    const paths = [];
+    for (const s of data.segments) {
+      const b = s.b;
+      if (!b || b[2] < view.getSouth() - pad || b[0] > view.getNorth() + pad ||
+          b[3] < view.getWest() - pad || b[1] > view.getEast() + pad) continue;
+      const pts = []; let last = null;
+      for (let i = 0; i < s.p.length; i++) {
+        const q = map.latLngToContainerPoint([s.p[i][0], s.p[i][1]]);
+        if (last && Math.hypot(q.x - last.x, q.y - last.y) < 1.5 && i < s.p.length - 1) continue;
+        pts.push(q); last = q;
+      }
+      paths.push(pts);
+    }
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = color;
+    // several passes of decreasing width give the cleared area a soft misty edge
+    for (const [w, a] of [[1.9, 0.18], [1.5, 0.3], [1.15, 0.5], [1, 1]]) {
+      ctx.lineWidth = r * 2 * w; ctx.globalAlpha = a;
+      ctx.beginPath();
+      for (const pts of paths) {
+        if (!pts.length) continue;
+        ctx.moveTo(pts[0].x, pts[0].y);
+        if (pts.length === 1) ctx.lineTo(pts[0].x + 0.01, pts[0].y);
+        for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  }
+  map.on("move zoom resize viewreset", redraw);
+  map.on("dragstart", () => { follow = false; });
+  window.addEventListener("resize", () => map.invalidateSize());
+
+  function drawRoute() {
+    routeLayer.clearLayers();
+    if (!$("chkRoute").checked) { map.removeLayer(routeLayer); return; }
+    routeLayer.addTo(map);
+    for (const s of data.segments) {
+      if (s.p.length > 1) L.polyline(s.p.map(p => [p[0], p[1]]), { color: css("--cp-link"), weight: 3, opacity: 0.9 }).addTo(routeLayer);
+    }
+  }
+  function focusOn(lat, lng, zoom) {
+    // keep the point in the visible strip above the control sheet
+    const sheet = document.querySelector(".sheet");
+    const shift = Math.max(0, (sheet.offsetHeight - 48) / 2);
+    map.setView([lat, lng], zoom, { animate: false });
+    map.panBy([0, shift], { animate: false });
+  }
+  function showPos(lat, lng, acc) {
+    lastKnown = [lat, lng];
+    if (!posMarker) {
+      posMarker = L.circleMarker([lat, lng], { radius: 8, color: css("--cp-surface"), weight: 3, fillColor: css("--cp-accent"), fillOpacity: 1 }).addTo(map);
+      accCircle = L.circle([lat, lng], { radius: acc || 10, color: css("--cp-accent"), weight: 1, fillOpacity: 0.08 }).addTo(map);
+    } else {
+      posMarker.setLatLng([lat, lng]); accCircle.setLatLng([lat, lng]); accCircle.setRadius(acc || 10);
+    }
+    if (follow) focusOn(lat, lng, Math.max(map.getZoom(), 16));
+  }
+
+  // ---------- recording ----------
+  let active = null, watchId = null, demoTimer = 0, wakeLock = null;
+  const gpsOn = () => watchId !== null, demoOn = () => demoTimer !== 0;
+
+  function addPoint(seg, lat, lng, t) {
+    const prev = seg.p.length ? seg.p[seg.p.length - 1] : null;
+    const pt = [lat, lng, t];
+    seg.p.push(pt);
+    seg.b = seg.b ? [Math.min(seg.b[0], lat), Math.min(seg.b[1], lng), Math.max(seg.b[2], lat), Math.max(seg.b[3], lng)] : [lat, lng, lat, lng];
+    stats.points++;
+    if (prev) stats.dist += haversine(prev, pt);
+    noteTiles(prev, pt);
+    renderStats(); redraw(); scheduleSave();
+    if ($("chkRoute").checked) drawRoute();
+  }
+  function newSegment(demo) { const s = { d: demo ? 1 : 0, p: [] }; data.segments.push(s); return s; }
+
+  function onPos(pos) {
+    const c = pos.coords, t = pos.timestamp, lat = c.latitude, lng = c.longitude, acc = c.accuracy;
+    if (!validLL(lat, lng)) return;
+    showPos(lat, lng, acc);
+    if (!(acc >= 0 && acc <= 50)) { setMsg("Waiting for a better GPS signal (about " + Math.round(acc) + " m accuracy)."); return; }
+    if (Math.abs(Date.now() - t) > 30000) return;
+    setMsg("");
+    const prev = active && active.p.length ? active.p[active.p.length - 1] : null;
+    if (!prev) { active = newSegment(false); addPoint(active, lat, lng, t); return; }
+    const dt = (t - prev[2]) / 1000;
+    if (dt <= 0) return;
+    const d = haversine(prev, [lat, lng]);
+    if (dt > 120 || d > 5000) { active = newSegment(false); }
+    else if (d < Math.max(10, Math.min(25, acc)) || d / dt > 100) return;
+    addPoint(active, lat, lng, t);
+  }
+  function onGpsError(e) {
+    if (e.code === 1) { setMsg("Location permission was denied. Allow it in Settings > Privacy > Location Services > Safari Websites."); stopGps(); }
+    else if (e.code === 3) setMsg("Still waiting for a GPS fix...");
+    else setMsg("GPS is temporarily unavailable.");
+  }
+  async function requestWake() {
+    try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (_) { /* optional */ }
+  }
+  function releaseWake() { try { if (wakeLock) wakeLock.release(); } catch (_) { /* optional */ } wakeLock = null; }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && (gpsOn() || demoOn())) requestWake();
+    if (document.visibilityState === "hidden") saveNow();
+  });
+
+  function startGps() {
+    if (!("geolocation" in navigator)) { setMsg("This browser does not support location."); return; }
+    if (!window.isSecureContext) { setMsg("Location needs a secure (https) page."); return; }
+    stopDemo(); active = null; follow = true;
+    watchId = navigator.geolocation.watchPosition(onPos, onGpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    requestWake(); ui();
+  }
+  function stopGps() {
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = null; active = null; releaseWake(); saveNow(); ui();
+  }
+
+  function demoPath(origin) {
+    const moves = [["E", 4], ["N", 2], ["W", 2], ["N", 2], ["E", 5], ["S", 3], ["W", 3], ["S", 1], ["E", 2]];
+    const out = []; let x = 0, y = 0;
+    for (const [dir, blocks] of moves) for (let i = 0; i < blocks * 5; i++) {
+      if (dir === "E") x += 16; if (dir === "W") x -= 16; if (dir === "N") y += 16; if (dir === "S") y -= 16;
+      out.push([origin[0] + y / 111320, origin[1] + x / (111320 * Math.cos(rad(origin[0])))]);
+    }
+    return out;
+  }
+  function startDemo() {
+    if (gpsOn()) stopGps();
+    const c = lastKnown || [map.getCenter().lat, map.getCenter().lng];
+    const path = demoPath(c); let i = 0;
+    const seg = newSegment(true);
+    follow = true; focusOn(c[0], c[1], 17);
+    addPoint(seg, c[0], c[1], Date.now());
+    requestWake();
+    demoTimer = setInterval(() => {
+      if (i >= path.length) { stopDemo(); return; }
+      const p = path[i++];
+      showPos(p[0], p[1], 8);
+      addPoint(seg, p[0], p[1], Date.now());
+    }, 350);
+    ui();
+  }
+  function stopDemo() {
+    if (demoTimer) clearInterval(demoTimer);
+    demoTimer = 0; releaseWake(); saveNow(); ui();
+  }
+
+  // ---------- UI ----------
+  function setMsg(t) { $("msg").textContent = t || ""; }
+  function ui() {
+    const on = gpsOn() || demoOn();
+    $("dot").classList.toggle("on", on);
+    $("status").textContent = gpsOn() ? "Status: RECORDING" : demoOn() ? "Status: DEMO WALK" : "Status: STOPPED";
+    $("btnGps").textContent = gpsOn() ? "Stop Recording" : "Start Recording";
+    $("btnGps").disabled = demoOn();
+    $("btnDemo").textContent = demoOn() ? "Stop Demo" : "Demo Walk";
+    $("btnDemo").disabled = gpsOn();
+  }
+  $("btnGps").onclick = () => (gpsOn() ? stopGps() : startGps());
+  $("btnDemo").onclick = () => (demoOn() ? stopDemo() : startDemo());
+  $("btnLocate").onclick = () => {
+    if (!navigator.geolocation) { setMsg("This browser does not support location."); return; }
+    navigator.geolocation.getCurrentPosition(p => {
+      showPos(p.coords.latitude, p.coords.longitude, p.coords.accuracy);
+      map.setView([p.coords.latitude, p.coords.longitude], Math.max(map.getZoom(), 16));
+      follow = false; focusOn(p.coords.latitude, p.coords.longitude, Math.max(map.getZoom(), 16));
+    }, e => setMsg(e.code === 1 ? "Location permission was denied." : "Could not get your location."),
+    { enableHighAccuracy: true, timeout: 15000 });
+  };
+  $("chkFog").onchange = redraw;
+  $("chkRoute").onchange = drawRoute;
+  $("btnClearDemo").onclick = () => {
+    if (demoOn()) stopDemo();
+    data.segments = data.segments.filter(s => !s.d);
+    rebuildStats(); renderStats(); redraw(); drawRoute(); saveNow();
+  };
+  $("btnReset").onclick = () => {
+    if (!confirm("Erase ALL recorded exploration from this browser? This cannot be undone.")) return;
+    if (gpsOn()) stopGps();
+    if (demoOn()) stopDemo();
+    data.segments = []; rebuildStats(); renderStats(); redraw(); drawRoute(); saveNow();
+  };
+  $("btnGpx").onclick = () => {
+    const real = data.segments.filter(s => !s.d && s.p.length);
+    if (!real.length) { setMsg("Nothing to export yet. Demo walks are not exported."); return; }
+    let xml = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Carter Map Tracker web demo" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>Carter exploration</name>\n';
+    for (const s of real) {
+      xml += "<trkseg>\n";
+      for (const p of s.p) xml += '<trkpt lat="' + p[0] + '" lon="' + p[1] + '"><time>' + new Date(p[2]).toISOString() + "</time></trkpt>\n";
+      xml += "</trkseg>\n";
+    }
+    xml += "</trk>\n</gpx>\n";
+    const url = URL.createObjectURL(new Blob([xml], { type: "application/gpx+xml" }));
+    const a = document.createElement("a"); a.href = url; a.download = "carter-exploration.gpx";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  window.addEventListener("pagehide", saveNow);
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+
+  // ---------- start ----------
+  load(); rebuildStats(); renderStats(); ui();
+  const lastSeg = [...data.segments].reverse().find(s => s.p.length);
+  if (lastSeg) { const p = lastSeg.p[lastSeg.p.length - 1]; map.setView([p[0], p[1]], 16); }
+  redraw();
+  window.__carter = { get stats() { return stats; }, get segments() { return data.segments; } };
+})();
+</script>
+</body>
+</html>
